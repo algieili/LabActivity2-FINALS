@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import './App.css';
-
+//functions
 function App() {
   const [products, setProducts] = useState([]);
   const [loading, setLoading] = useState(true);
