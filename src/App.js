@@ -1,109 +1,132 @@
- import React, { useState, useEffect, useRef } from "react";
-import * as tf from "@tensorflow/tfjs";
-
-import TrainingStatus from "./components/TrainingStatus";
-import ProductsTable from "./components/ProductsTable";
-import Controls from "./components/Controls";
+import React, { useState, useEffect } from 'react';
+import './App.css';
 
 function App() {
-  const [modelReady, setModelReady] = useState(false);
-  const [trainingLog, setTrainingLog] = useState("");
   const [products, setProducts] = useState([]);
-  const [predictions, setPredictions] = useState([]);
-  const modelRef = useRef(null);
-
-  const trainingFeatures = [
-    [20, 50, 3],
-    [5, 30, 5],
-    [15, 40, 4],
-    [8, 60, 2],
-  ];
-
-  const trainingLabels = [0, 1, 1, 0];
-
-  const trainModel = async () => {
-    setTrainingLog("Building model...");
-
-    const model = tf.sequential();
-    model.add(tf.layers.dense({ units: 8, inputShape: [3], activation: "relu" }));
-    model.add(tf.layers.dense({ units: 1, activation: "sigmoid" }));
-    model.compile({ optimizer: "adam", loss: "binaryCrossentropy", metrics: ["accuracy"] });
-
-    const xs = tf.tensor2d(trainingFeatures);
-    const ys = tf.tensor2d(trainingLabels, [trainingLabels.length, 1]);
-
-    setTrainingLog("Training...");
-    await model.fit(xs, ys, { epochs: 50, shuffle: true });
-
-    modelRef.current = model;
-    setModelReady(true);
-  };
-
-  const fetchProducts = async () => {
-    const simulated = [];
-
-    for (let i = 1; i <= 100; i++) {
-      simulated.push({
-        id: i,
-        name: "Product " + i,
-        inventory: Math.floor(Math.random() * 100),
-        avgSales: Math.floor(Math.random() * 50),
-        leadTime: Math.floor(Math.random() * 10) + 1,
-      });
-    }
-
-    setProducts(simulated);
-  };
-
-  const predictAll = async () => {
-    if (!modelRef.current) return;
-
-    const result = [];
-
-    for (const p of products) {
-      const t = tf.tensor2d([[p.inventory, p.avgSales, p.leadTime]]);
-      const out = modelRef.current.predict(t);
-      const prob = (await out.data())[0];
-
-      result.push({
-        ...p,
-        reorderProbability: prob,
-        suggestion: prob > 0.5 ? "Reorder" : "No Reorder",
-      });
-
-      t.dispose();
-      out.dispose();
-    }
-
-    setPredictions(result);
-  };
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
   useEffect(() => {
-    (async () => {
-      await trainModel();
-      await fetchProducts();
-      await predictAll();
-    })();
+    const fetchProducts = async () => {
+      try {
+        setLoading(true);
+         const response = await fetch('https://dummyjson.com/products?limit=100');
+        const data = await response.json();
+        
+         const transformedProducts = data.products.map((product, index) => ({
+          id: product.id,
+          productName: product.title,
+          currentInventory: Math.floor(Math.random() * 500), 
+          averageSales: Math.floor(Math.random() * 100) + 1, 
+          daysToReplenish: Math.floor(Math.random() * 21) + 7, 
+          
+          brand: product.brand,
+          category: product.category,
+          price: product.price,
+          rating: product.rating,
+          thumbnail: product.thumbnail
+        }));
+        
+        setProducts(transformedProducts);
+        setLoading(false);
+      } catch (err) {
+        setError('Failed to fetch products from API');
+        setLoading(false);
+        console.error('Error fetching products:', err);
+      }
+    };
+
+    fetchProducts();
   }, []);
 
+  const needsReorder = (product) => {
+    const weeksOfCover = product.currentInventory / product.averageSales;
+    const leadTimeWeeks = product.daysToReplenish / 7;
+    return weeksOfCover <= leadTimeWeeks + 1;
+  };
+
+  const reorderProducts = products.filter(needsReorder);
+
+  if (loading) {
+    return (
+      <div className="app">
+        <header className="header">
+          <h1>Inventory Reorder Dashboard</h1>
+        </header>
+        <div className="loading">Loading products...</div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="app">
+        <header className="header">
+          <h1>Inventory Reorder Dashboard</h1>
+        </header>
+        <div className="error">{error}</div>
+      </div>
+    );
+  }
+
   return (
-    <div style={{ padding: 20 }}>
-      <h1>Inventory Forecast App</h1>
+    <div className="app">
+      <header className="header">
+        <h1>Inventory Reorder Dashboard</h1>
+        <div className="stats">
+          <span>Total Products: {products.length}</span>
+          <span>Need Reorder: {reorderProducts.length}</span>
+        </div>
+      </header>
 
-      <TrainingStatus modelReady={modelReady} trainingLog={trainingLog} />
-
-      <Controls
-        onRetrain={async () => {
-          await trainModel();
-          await predictAll();
-        }}
-        onRefresh={async () => {
-          await fetchProducts();
-          await predictAll();
-        }}
-      />
-
-      <ProductsTable products={predictions} />
+      <div className="main">
+        <div className="table-container">
+          <table className="products-table">
+            <thead>
+              <tr>
+                <th>Product Name</th>
+                <th>Brand</th>
+                <th>Category</th>
+                <th>Current Inventory</th>
+                <th>Avg Sales/Week</th>
+                <th>Days to Replenish</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {reorderProducts.map(product => (
+                <tr key={product.id}>
+                  <td className="product-name">
+                    <div className="product-info">
+                      {product.thumbnail && (
+                        <img 
+                          src={product.thumbnail} 
+                          alt={product.productName}
+                          className="product-thumbnail"
+                        />
+                      )}
+                      <span>{product.productName}</span>
+                    </div>
+                  </td>
+                  <td>{product.brand}</td>
+                  <td>{product.category}</td>
+                  <td>{product.currentInventory}</td>
+                  <td>{product.averageSales}</td>
+                  <td>{product.daysToReplenish}</td>
+                  <td>
+                    <span className="status-badge">Reorder</span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {reorderProducts.length === 0 && (
+            <div className="no-data">
+              No products need reordering at this time.
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
